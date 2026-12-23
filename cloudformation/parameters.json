@@ -1,5 +1,5 @@
 {
-  "AppName": "cfn-nested-aws-amplify-frontend-stack",
+  "AmplifyAppName": "amplify-app",
   "BranchName": "main",
   "DomainName": "aws-projects.site",
   "SubDomainPrefix": "myapp",

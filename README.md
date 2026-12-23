@@ -34,7 +34,7 @@ cloudformation/
 ├── template.yaml          # Main nested stack template (Amplify app, branch, optional domain)
 ├── nested/
 │   └── amplify-app.yaml   # Copy of the template for parent stacks that reference it as a nested stack
-├── parameters.json        # Parameter values used for deployment (AppName, BranchName)
+├── parameters.json        # Parameter values used for deployment (AmplifyAppName, BranchName)
 └── stack-config.json      # Stack name, template file and parameter file used for deployment
 scripts/
 └── deploy-amplify-zip.sh  # Uploads a built .zip to an Amplify branch
@@ -44,7 +44,7 @@ scripts/
 
 | Parameter | Type | Default | Description |
 | --------- | ---- | ------- | ----------- |
-| `AppName` | String | `my-amplify-app` | Name of the Amplify application |
+| `AmplifyAppName` | String | `my-amplify-app` | Name of the Amplify application |
 | `BranchName` | String | `main` | Branch that zip deployments are published to |
 | `DomainName` | String | `aws-projects.site` | Optional custom domain. Leave empty to skip the domain. |
 | `SubDomainPrefix` | String | `myapp` | Subdomain prefix for the branch (for example `www`). Use an empty string for the root domain. |
@@ -87,7 +87,7 @@ aws cloudformation create-stack \
   --stack-name cfn-nested-aws-amplify-frontend-deploy-stack \
   --template-body file://cloudformation/template.yaml \
   --parameters \
-    ParameterKey=AppName,ParameterValue=my-frontend \
+    ParameterKey=AmplifyAppName,ParameterValue=my-frontend \
     ParameterKey=BranchName,ParameterValue=main \
     ParameterKey=DomainName,ParameterValue=example.com \
     ParameterKey=SubDomainPrefix,ParameterValue=www \
@@ -135,7 +135,7 @@ AmplifyNestedStack:
   Properties:
     TemplateURL: https://s3.amazonaws.com/your-cfn-bucket/templates/amplify-app.yaml
     Parameters:
-      AppName: !Ref AppName
+      AmplifyAppName: !Ref AmplifyAppName
       BranchName: main
       DomainName: ""
       EnableBasicAuth: "false"

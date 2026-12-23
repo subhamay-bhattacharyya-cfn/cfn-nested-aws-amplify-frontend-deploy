@@ -11,8 +11,11 @@ Metadata:
       - Label:
           default: "Application Configuration"
         Parameters:
-          - AppName
+          - ProjectName
+          - Environment
+          - AmplifyAppName
           - BranchName
+          - CiSuffix
       - Label:
           default: "Custom Domain Configuration"
         Parameters:
@@ -25,10 +28,16 @@ Metadata:
           - BasicAuthUsername
           - BasicAuthPassword
     ParameterLabels:
-      AppName:
+      ProjectName:
+        default: "Project Name"
+      Environment:
+        default: "Environment"
+      AmplifyAppName:
         default: "Amplify App Name"
       BranchName:
         default: "Branch Name"
+      CiSuffix:
+        default: "CI Suffix"
       DomainName:
         default: "Custom Domain Name"
       SubDomainPrefix:
@@ -41,15 +50,38 @@ Metadata:
         default: "Basic Auth Password"
 
 Parameters:
-  AppName:
+  ProjectName:
+    Type: String
+    Default: "ztc-proj"
+    Description: "Project name used as the prefix of the Amplify app name"
+    MinLength: 1
+    MaxLength: 20
+    AllowedPattern: "^[a-z0-9-]+$"
+    ConstraintDescription: "Project name must be lowercase letters, numbers, and hyphens only"
+
+  Environment:
+    Type: String
+    Default: devl
+    AllowedValues:
+      - devl
+      - test
+      - prod
+    Description: "Deployment environment included in the Amplify app name"
+
+  AmplifyAppName:
     Type: String
     Description: Name of the Amplify application
-    Default: my-amplify-app
+    Default: amplify-app
 
   BranchName:
     Type: String
     Description: Name of the branch that zip deployments are published to (e.g. main)
     Default: main
+
+  CiSuffix:
+    Type: String
+    Default: ""
+    Description: "Optional CI suffix appended to the Amplify app name (e.g. a pipeline ID). Leave empty for no suffix."
 
   DomainName:
     Type: String
@@ -83,6 +115,7 @@ Parameters:
 Conditions:
   HasDomain: !Not [!Equals [!Ref DomainName, ""]]
   HasSubDomain: !Not [!Equals [!Ref SubDomainPrefix, ""]]
+  HasCiSuffix: !Not [!Equals [!Ref CiSuffix, ""]]
   BasicAuthEnabled: !Equals [!Ref EnableBasicAuth, "true"]
 
 Rules:
@@ -108,8 +141,11 @@ Resources:
           ignore_checks:
             - W1030
     Properties:
-      Name: !Ref AppName
-      Description: !Sub "Amplify application ${AppName} (zip deployments)"
+      Name: !If
+        - HasCiSuffix
+        - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}-${CiSuffix}"
+        - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}"
+      Description: !Sub "Amplify application ${AmplifyAppName} (zip deployments)"
       Platform: WEB
       CustomRules:
         # Single-page app rewrite: send unknown paths to index.html
@@ -124,7 +160,10 @@ Resources:
         - !Ref "AWS::NoValue"
       Tags:
         - Key: Name
-          Value: !Ref AppName
+          Value: !If
+            - HasCiSuffix
+            - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}-${CiSuffix}"
+            - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}"
         - Key: ManagedBy
           Value: CloudFormation
 
