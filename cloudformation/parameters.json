@@ -1,5 +1,7 @@
 {
-  "Environment": "devl",
-  "ProjectName": "cfn-nested",
-  "CiSuffix": ""
+  "AppName": "cfn-nested-aws-amplify-frontend-stack",
+  "BranchName": "main",
+  "DomainName": "aws-projects.site",
+  "SubDomainPrefix": "myapp",
+  "EnableBasicAuth": "false"
 }

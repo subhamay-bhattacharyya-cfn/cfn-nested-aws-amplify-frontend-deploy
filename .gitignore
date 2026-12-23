@@ -37,6 +37,9 @@ test-results/
 dist/
 *.tgz
 
+cloudformation/nested/
+scripts/
+
 # Misc
 # .env
 # .env.local

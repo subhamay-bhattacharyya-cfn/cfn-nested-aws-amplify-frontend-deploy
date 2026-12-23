@@ -16,234 +16,146 @@
 [![Custom Endpoint](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/bsubhamay/97acd65c8ecf0b236f58712ef59550bd/raw/cfn-nested-aws-amplify-frontend-deploy.json)](https://gist.github.com/subhamay-bhattacharyya/97acd65c8ecf0b236f58712ef59550bd)
 
 ---
-
-This repository contains nested CloudFormation templates for deploying S3 buckets with security best practices and optional policy enforcement.
+This repository contains a nested CloudFormation template that creates an AWS Amplify application for manual (zip) deployments, with a branch and an optional custom domain. The Amplify app is not connected to a Git repository: built frontend code is uploaded as a `.zip` to the branch with the included deploy script.
 
 ## Overview
 
-This is a **nested stack template** designed to be invoked from a parent/root CloudFormation stack. Templates are stored in this repository and should be uploaded to an S3 bucket for reference by parent stacks.
+The template is a **nested stack template**, so it can be invoked from a parent/root CloudFormation stack or deployed directly. It creates:
 
-## Template Files
+- An `AWS::Amplify::App` with the `WEB` platform, configured as a single-page app (unknown paths are rewritten to `/index.html`)
+- An `AWS::Amplify::Branch` (the deployment branch, `PRODUCTION` stage)
+- An optional `AWS::Amplify::Domain` that maps the branch to a custom domain or subdomain (created only when `DomainName` is set)
+- Optional HTTP basic authentication on the branch (created only when `EnableBasicAuth` is `true`)
 
-### CloudFormation Templates
+## Repository Layout
 
-- **`templates/s3-bucket.yaml`** — Nested template for S3 bucket creation (versioning, public access blocking)
-- **`templates/s3-bucket-policy.yaml`** — Optional nested template for S3 bucket policy (encryption enforcement, secure transport)
-
-### Parameter Files
-
-- **`parameters/parameters.json`** — Parameter values for development environment
-
-## Template Features
-
-### S3 Bucket Template (s3-bucket.yaml)
-
-- ✅ Versioning enabled by default
-- ✅ Public Access Blocking
-- ✅ Smart bucket naming (project prefix, account ID, environment, region)
-- ✅ Optional CI suffix support
-
-### S3 Bucket Policy Template (s3-bucket-policy.yaml)
-
-- ✅ Encryption enforcement on uploads
-- ✅ Secure transport enforcement (HTTPS only)
-- ✅ Optional/conditional policy rules
+```text
+cloudformation/
+├── template.yaml          # Main nested stack template (Amplify app, branch, optional domain)
+├── nested/
+│   └── amplify-app.yaml   # Copy of the template for parent stacks that reference it as a nested stack
+├── parameters.json        # Parameter values used for deployment (AppName, BranchName)
+└── stack-config.json      # Stack name, template file and parameter file used for deployment
+scripts/
+└── deploy-amplify-zip.sh  # Uploads a built .zip to an Amplify branch
+```
 
 ## Parameters
 
-### S3 Bucket Parameters
-
 | Parameter | Type | Default | Description |
-| ----------- | ------ | --------- | ------------- |
-| `ProjectName` | String | — | Project name to use as bucket prefix (required) |
-| `BucketBaseName` | String | `cfn-bucket` | Base name for S3 bucket |
-| `environment` | String | `devl` | Deployment environment (devl, stag, prod) |
-| `CiSuffix` | String | `""` | Optional CI suffix to append to bucket name |
+| --------- | ---- | ------- | ----------- |
+| `AppName` | String | `my-amplify-app` | Name of the Amplify application |
+| `BranchName` | String | `main` | Branch that zip deployments are published to |
+| `DomainName` | String | `aws-projects.site` | Optional custom domain. Leave empty to skip the domain. |
+| `SubDomainPrefix` | String | `myapp` | Subdomain prefix for the branch (for example `www`). Use an empty string for the root domain. |
+| `EnableBasicAuth` | String | `false` | Protect the branch with HTTP basic authentication (`true` or `false`) |
+| `BasicAuthUsername` | String | `admin` | Basic auth username (used only when `EnableBasicAuth` is `true`) |
+| `BasicAuthPassword` | String | `""` | Basic auth password, hidden in the console (required when `EnableBasicAuth` is `true`) |
 
-### S3 Bucket Policy Parameters
-
-**Generic (Standalone) Mode:**
-
-| Parameter | Type | Description |
-| ----------- | ------ | ------------- |
-| `BucketName` | String | Direct bucket name (use for any bucket) |
-
-**Integrated Mode (with bucket template):**
-
-| Parameter | Type | Default | Description |
-| ----------- | ------ | --------- | ------------- |
-| `ProjectName` | String | — | Project name (must match bucket template) |
-| `BucketBaseName` | String | `cfn-bucket` | Base name (must match bucket template) |
-| `environment` | String | `devl` | Environment (must match bucket template) |
-| `CiSuffix` | String | `""` | CI suffix (must match bucket template) |
-
-**Usage:** If `BucketName` is provided (non-empty), it takes precedence. Otherwise, the bucket name is constructed from ProjectName/BucketBaseName/environment/CiSuffix.
+A template rule (`BasicAuthPasswordRequired`) blocks deployment when `EnableBasicAuth` is `true` and `BasicAuthPassword` is empty.
 
 ## Outputs
 
-### S3 Bucket Template Outputs
-
-- `S3BucketName` — S3 bucket name
-- `S3BucketArn` — S3 bucket ARN
-
-### S3 Bucket Policy Template Outputs
-
-- `BucketName` — Bucket name with policy applied
-- `PolicyStatus` — Policy application status (Applied)
+| Output | Description |
+| ------ | ----------- |
+| `AppId` | Amplify App ID (used by the zip deploy script) |
+| `AppArn` | Amplify App ARN |
+| `DefaultDomain` | Default Amplify domain for the app |
+| `BranchUrl` | URL of the deployment branch, `https://<BranchName>.<DefaultDomain>` |
+| `CustomDomainUrl` | Custom domain URL (only when `DomainName` is set) |
 
 ## Usage
 
-### 1. Upload Templates to S3
+### 1. Deploy the Stack
+
+Using the values in `cloudformation/parameters.json`:
 
 ```bash
-aws s3 cp templates/s3-bucket.yaml s3://your-cfn-bucket/templates/s3-bucket.yaml
-aws s3 cp templates/s3-bucket-policy.yaml s3://your-cfn-bucket/templates/s3-bucket-policy.yaml
+aws cloudformation create-stack \
+  --stack-name cfn-nested-aws-amplify-frontend-deploy-stack \
+  --template-body file://cloudformation/template.yaml \
+  --parameters file://cloudformation/parameters.json
+
+aws cloudformation wait stack-create-complete \
+  --stack-name cfn-nested-aws-amplify-frontend-deploy-stack
 ```
 
-### 2. Reference from Parent Stack
-
-In your parent/root CloudFormation template:
-
-```yaml
-S3BucketNestedStack:
-  Type: AWS::CloudFormation::Stack
-  Properties:
-    TemplateURL: https://s3.amazonaws.com/your-cfn-bucket/templates/s3-bucket.yaml
-    Parameters:
-      ProjectName: !Ref ProjectName
-      BucketBaseName: cfn-bucket
-      environment: !Ref Environment
-      CiSuffix: !Ref CiSuffix
-    Tags:
-      - Key: Environment
-        Value: !Ref Environment
-
-S3PolicyNestedStack:
-  Type: AWS::CloudFormation::Stack
-  DependsOn: S3BucketNestedStack
-  Properties:
-    TemplateURL: https://s3.amazonaws.com/your-cfn-bucket/templates/s3-bucket-policy.yaml
-    Parameters:
-      BucketName: !GetAtt S3BucketNestedStack.Outputs.S3BucketName
-      ProjectName: ""
-      BucketBaseName: cfn-bucket
-      environment: !Ref Environment
-      CiSuffix: !Ref CiSuffix
-    Tags:
-      - Key: Environment
-        Value: !Ref Environment
-
-Outputs:
-  BucketName:
-    Value: !GetAtt S3BucketNestedStack.Outputs.S3BucketName
-  BucketArn:
-    Value: !GetAtt S3BucketNestedStack.Outputs.S3BucketArn
-```
-
-### 3. Deploy Using AWS CLI
-
-#### Option A: Deploy Bucket Only
+To enable basic auth or set a custom domain, pass the values explicitly:
 
 ```bash
-# Development (without CI prefix)
 aws cloudformation create-stack \
-  --stack-name cfn-s3-bucket-dev \
-  --template-body file://templates/s3-bucket.yaml \
-  --parameters file://parameters/dev.json
-
-# Staging (without CI prefix)
-aws cloudformation create-stack \
-  --stack-name cfn-s3-bucket-stag \
-  --template-body file://templates/s3-bucket.yaml \
-  --parameters file://parameters/staging.json
-
-# Production (without CI prefix)
-aws cloudformation create-stack \
-  --stack-name cfn-s3-bucket-prod \
-  --template-body file://templates/s3-bucket.yaml \
-  --parameters file://parameters/prod.json
+  --stack-name cfn-nested-aws-amplify-frontend-deploy-stack \
+  --template-body file://cloudformation/template.yaml \
+  --parameters \
+    ParameterKey=AppName,ParameterValue=my-frontend \
+    ParameterKey=BranchName,ParameterValue=main \
+    ParameterKey=DomainName,ParameterValue=example.com \
+    ParameterKey=SubDomainPrefix,ParameterValue=www \
+    ParameterKey=EnableBasicAuth,ParameterValue=true \
+    ParameterKey=BasicAuthUsername,ParameterValue=admin \
+    ParameterKey=BasicAuthPassword,ParameterValue='change-me'
 ```
 
-#### Option B: Deploy Bucket + Policy (Recommended)
+### 2. Build the Frontend Zip
+
+The archive must contain `index.html` at its root:
 
 ```bash
-# Deploy bucket first
-aws cloudformation create-stack \
-  --stack-name cfn-s3-bucket-dev \
-  --template-body file://templates/s3-bucket.yaml \
-  --parameters file://parameters/dev.json
+(cd build && zip -qr ../app.zip .)
+```
 
-# Wait for bucket to be created
-aws cloudformation wait stack-create-complete --stack-name cfn-s3-bucket-dev
+### 3. Deploy the Zip
 
-# Get the bucket name from stack outputs
-BUCKET_NAME=$(aws cloudformation describe-stacks \
-  --stack-name cfn-s3-bucket-dev \
-  --query 'Stacks[0].Outputs[?OutputKey==`S3BucketName`].OutputValue' \
+Get the App ID from the stack outputs, then run the deploy script:
+
+```bash
+APP_ID=$(aws cloudformation describe-stacks \
+  --stack-name cfn-nested-aws-amplify-frontend-deploy-stack \
+  --query 'Stacks[0].Outputs[?OutputKey==`AppId`].OutputValue' \
   --output text)
 
-#### Using Integrated Mode (with bucket template parameters)
-
-```bash
-aws cloudformation create-stack \
-  --stack-name cfn-s3-policy-dev \
-  --template-body file://templates/s3-bucket-policy.yaml \
-  --parameters file://parameters/policy-dev.json
+scripts/deploy-amplify-zip.sh "$APP_ID" main app.zip
 ```
 
-#### Using Generic Mode (standalone with direct bucket name)
+The script:
 
-```bash
-aws cloudformation create-stack \
-  --stack-name cfn-s3-policy-dev \
-  --template-body file://templates/s3-bucket-policy.yaml \
-  --parameters \
-    ParameterKey=BucketName,ParameterValue=my-existing-bucket \
-    ParameterKey=ProjectName,ParameterValue=""
+1. Calls `aws amplify create-deployment` to get a pre-signed upload URL
+2. Uploads the zip to that URL with `curl`
+3. Calls `aws amplify start-deployment` to publish it to the branch
+
+AWS credentials and region come from the usual AWS CLI settings (`AWS_PROFILE`, `AWS_REGION`, and so on).
+
+### 4. Reference from a Parent Stack
+
+To use the template as a nested stack, upload it to S3 and reference it with `TemplateURL`:
+
+```yaml
+AmplifyNestedStack:
+  Type: AWS::CloudFormation::Stack
+  Properties:
+    TemplateURL: https://s3.amazonaws.com/your-cfn-bucket/templates/amplify-app.yaml
+    Parameters:
+      AppName: !Ref AppName
+      BranchName: main
+      DomainName: ""
+      EnableBasicAuth: "false"
+
+Outputs:
+  AppId:
+    Value: !GetAtt AmplifyNestedStack.Outputs.AppId
+  BranchUrl:
+    Value: !GetAtt AmplifyNestedStack.Outputs.BranchUrl
 ```
-
-#### Option C: Deploy with CI Suffix
-
-```bash
-# Development with CI suffix (e.g., for GitLab CI)
-aws cloudformation create-stack \
-  --stack-name cfn-s3-bucket-dev-ci \
-  --template-body file://templates/s3-bucket.yaml \
-  --parameters \
-    ParameterKey=ProjectName,ParameterValue=myproject \
-    ParameterKey=BucketBaseName,ParameterValue=cfn-bucket \
-    ParameterKey=environment,ParameterValue=devl \
-    ParameterKey=CiSuffix,ParameterValue=$CI_PIPELINE_ID
-```
-
-## Bucket Naming Convention
-
-The templates generate bucket names using the following pattern:
-
-**Without CI Suffix:**
-
-```bash
-{ProjectName}-{BucketBaseName}-{AccountId}-{Environment}-{Region}
-```
-
-Example: `myproject-cfn-bucket-123456789012-devl-us-east-1`
-
-**With CI Suffix:**
-
-```bash
-{ProjectName}-{BucketBaseName}-{AccountId}-{Environment}-{Region}-{CiSuffix}
-```
-
-Example: `myproject-cfn-bucket-123456789012-devl-us-east-1-pipeline-12345`
 
 ## Best Practices Implemented
 
-- ✅ Versioning enabled by default
-- ✅ Public access blocked by default
-- ✅ Smart bucket naming with project prefix, account ID, environment, and region
-- ✅ Optional CI suffix support for unique deployments
-- ✅ Optional policy enforcement (encryption and secure transport)
-- ✅ Export values for cross-stack references
+- ✅ Manual (zip) deployments, with no Git repository connected to the app
+- ✅ Single-page app rewrite rule (unknown paths served from `index.html`)
+- ✅ Optional HTTP basic authentication, with a rule that requires a password when it is enabled
+- ✅ Optional custom domain and subdomain mapping
+- ✅ Sensitive values (`BasicAuthPassword`) hidden with `NoEcho`
+- ✅ Tags on the Amplify app (`Name`, `ManagedBy`) and branch (`Branch`)
+- ✅ Export values (`AppId`, `BranchUrl`, and so on) for cross-stack references
 
 ## License
 
