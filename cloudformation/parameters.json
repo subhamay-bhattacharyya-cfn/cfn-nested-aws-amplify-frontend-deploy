@@ -1,7 +1,7 @@
 {
-  "Environment": "devl",
-  "KmsKey": "SB-KMS",
-  "ProjectName": "cfn-nstd",
-  "BucketBaseName": "s3-nested-stack",
-  "CiSuffix": ""
+  "AmplifyAppName": "amplify-app",
+  "BranchName": "main",
+  "DomainName": "aws-projects.site",
+  "SubDomainPrefix": "myapp",
+  "EnableBasicAuth": "false"
 }

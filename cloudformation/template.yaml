@@ -1,137 +1,227 @@
-AWSTemplateFormatVersion: '2010-09-09'
+AWSTemplateFormatVersion: "2010-09-09"
 
-Description: 'Root CloudFormation template that invokes a nested S3 bucket stack'
+Description: >
+  Nested stack that creates an AWS Amplify application for manual (zip) deployments,
+  with a branch and optional custom domain. The app is not connected to a Git
+  repository; upload a built .zip to the branch with the deploy script in scripts/.
 
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label:
-          default: "Nested Stack Configuration"
-        Parameters:
-          - NestedStacksS3BucketName
-      - Label:
-          default: "Common Bucket Configuration"
+          default: "Application Configuration"
         Parameters:
           - ProjectName
           - Environment
-      - Label:
-          default: "Bucket Configuration"
-        Parameters:
-          - BucketBaseName
-      - Label:
-          default: "Encryption Configuration"
-        Parameters:
-          - KmsKey
-          - EnableBucketKey
-      - Label:
-          default: "Advanced Configuration"
-        Parameters:
+          - AmplifyAppName
+          - BranchName
           - CiSuffix
+      - Label:
+          default: "Custom Domain Configuration"
+        Parameters:
+          - DomainName
+          - SubDomainPrefix
+      - Label:
+          default: "Access Control Configuration"
+        Parameters:
+          - EnableBasicAuth
+          - BasicAuthUsername
+          - BasicAuthPassword
     ParameterLabels:
-      NestedStacksS3BucketName:
-        default: "S3 Bucket Name"
       ProjectName:
         default: "Project Name"
-      BucketBaseName:
-        default: "Bucket Base Name"
       Environment:
         default: "Environment"
+      AmplifyAppName:
+        default: "Amplify App Name"
+      BranchName:
+        default: "Branch Name"
       CiSuffix:
         default: "CI Suffix"
-      KmsKey:
-        default: "KMS Key (ARN / Alias)"
-      EnableBucketKey:
-        default: "Enable S3 Bucket Key"
+      DomainName:
+        default: "Custom Domain Name"
+      SubDomainPrefix:
+        default: "Subdomain Prefix"
+      EnableBasicAuth:
+        default: "Enable Basic Auth"
+      BasicAuthUsername:
+        default: "Basic Auth Username"
+      BasicAuthPassword:
+        default: "Basic Auth Password"
 
 Parameters:
-  NestedStacksS3BucketName:
-    Type: String
-    Default: "subhamay-cfn-templates-bucket-270453428528-us-east-1"
-    Description: "S3 bucket name where the nested CloudFormation template is stored"
-    MinLength: 3
-    MaxLength: 63
-    AllowedPattern: "^[a-z0-9][a-z0-9.-]*[a-z0-9]$"
-    ConstraintDescription: "S3 bucket name must be 3-63 characters, start and end with lowercase letter or number, and can contain hyphens and dots"
-
   ProjectName:
     Type: String
-    Default: "ztc-etl"
-    Description: "Project name to use as a bucket prefix"
+    Default: "ztc-proj"
+    Description: "Project name used as the prefix of the Amplify app name"
     MinLength: 1
     MaxLength: 20
     AllowedPattern: "^[a-z0-9-]+$"
     ConstraintDescription: "Project name must be lowercase letters, numbers, and hyphens only"
 
-  BucketBaseName:
-    Type: String
-    Default: "csv-raw-data"
-    MinLength: 1
-    MaxLength: 20
-    AllowedPattern: "^[a-z0-9.-]+$"
-    ConstraintDescription: "Bucket base name must be 1-20 characters and can only contain lowercase letters, numbers, hyphens, and dots"
-    Description: Base name for the S3 bucket (account ID, environment, and region will be appended)
-
-  KmsKey:
-    Type: String
-    Default: ""
-    AllowedPattern: "^(alias/[a-zA-Z0-9_-]+|arn:aws:kms:[a-z0-9-]+:[0-9]+:key/[a-zA-Z0-9-]+|[a-zA-Z0-9_-]+)?$"
-    ConstraintDescription: "KMS Key can be a key name (e.g., my-key, auto-converted to alias/my-key), a KMS key alias (e.g., alias/my-key), or a full KMS key ARN (e.g., arn:aws:kms:region:account:key/key-id), or leave empty for no KMS encryption"
-    Description: "Optional KMS Key for S3 bucket encryption. Accepts: key name (my-key), alias (alias/my-key), or ARN (arn:aws:kms:region:account:key/key-id). Plain key names are auto-converted to aliases."
-
-  EnableBucketKey:
-    Type: String
-    Default: "false"
-    AllowedValues:
-      - "true"
-      - "false"
-    Description: "Enable S3 Bucket Key for KMS encryption cost optimization (only applicable when KmsKey is provided)"
-
   Environment:
     Type: String
     Default: devl
-    Description: "Deployment environment for the S3 bucket"
+    AllowedValues:
+      - devl
+      - test
+      - prod
+    Description: "Deployment environment included in the Amplify app name"
+
+  AmplifyAppName:
+    Type: String
+    Description: Name of the Amplify application
+    Default: amplify-app
+
+  BranchName:
+    Type: String
+    Description: Name of the branch that zip deployments are published to (e.g. main)
+    Default: main
 
   CiSuffix:
     Type: String
     Default: ""
-    Description: "Optional CI suffix to append to the bucket name"
+    Description: "Optional CI suffix appended to the Amplify app name (e.g. a pipeline ID). Leave empty for no suffix."
+
+  DomainName:
+    Type: String
+    Description: Optional custom domain (e.g. example.com). Leave empty to skip.
+    Default: "aws-projects.site"
+
+  SubDomainPrefix:
+    Type: String
+    Description: Subdomain prefix for the branch (e.g. www). Use empty string for the root.
+    Default: myapp
+
+  EnableBasicAuth:
+    Type: String
+    Description: Protect the branch with HTTP basic authentication
+    AllowedValues: ["true", "false"]
+    Default: "false"
+
+  BasicAuthUsername:
+    Type: String
+    Description: Basic auth username (used only when EnableBasicAuth is true)
+    Default: "admin"
+    MinLength: 1
+    MaxLength: 255
+
+  BasicAuthPassword:
+    Type: String
+    NoEcho: true
+    Description: Basic auth password (used only when EnableBasicAuth is true)
+    Default: ""
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref DomainName, ""]]
+  HasSubDomain: !Not [!Equals [!Ref SubDomainPrefix, ""]]
+  HasCiSuffix: !Not [!Equals [!Ref CiSuffix, ""]]
+  BasicAuthEnabled: !Equals [!Ref EnableBasicAuth, "true"]
+
+Rules:
+  BasicAuthPasswordRequired:
+    RuleCondition: !Equals [!Ref EnableBasicAuth, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref BasicAuthPassword, ""]]
+        AssertDescription: "BasicAuthPassword must be set when EnableBasicAuth is true"
 
 Resources:
-  S3BucketNestedStack:
-    Type: AWS::CloudFormation::Stack
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+  AmplifyApp:
+    Type: AWS::Amplify::App
     Metadata:
       com.aws.cloudformation.Context:
-        why: "Invokes the nested S3 bucket CloudFormation template to create a versioned, encrypted S3 bucket with public access blocking and optional logging/website configuration"
+        why: "Amplify application that hosts the static frontend build. It has no repository, so builds are uploaded as a .zip, and unknown paths are rewritten to index.html for single-page apps"
         must:
-          - "Nested template must be accessible at the specified S3 location"
-          - "IAM principal must have s3:GetObject permission on the template S3 bucket"
-          - "CloudFormation service must have permission to assume the required IAM role for S3 and KMS operations"
+          - "Build output must be zipped with index.html at the archive root before deployment"
+          - "BasicAuthConfig is set only when EnableBasicAuth is true; the BasicAuthPassword rule in this template enforces a non-empty password in that case"
+      cfn-lint:
+        config:
+          # W1030 resolves BasicAuthPassword to its empty default. The value is only
+          # used when EnableBasicAuth is true, and the Rules section blocks that case.
+          ignore_checks:
+            - W1030
     Properties:
-      TemplateURL: !Sub https://${NestedStacksS3BucketName}.s3.us-east-1.amazonaws.com/cfn-nested-aws-s3-bucket/template.yaml
-      Parameters:
-        ProjectName: !Ref ProjectName
-        BucketBaseName: !Ref BucketBaseName
-        KmsKey: !Ref KmsKey
-        EnableBucketKey: !Ref EnableBucketKey
-        Environment: !Ref Environment
-        CiSuffix: !Ref CiSuffix
+      Name: !If
+        - HasCiSuffix
+        - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}-${CiSuffix}"
+        - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}"
+      Description: !Sub "Amplify application ${AmplifyAppName} (zip deployments)"
+      Platform: WEB
+      CustomRules:
+        # Single-page app rewrite: send unknown paths to index.html
+        - Source: "/<*>"
+          Target: "/index.html"
+          Status: "404-200"
+      BasicAuthConfig: !If
+        - BasicAuthEnabled
+        - EnableBasicAuth: true
+          Username: !Ref BasicAuthUsername
+          Password: !Ref BasicAuthPassword
+        - !Ref "AWS::NoValue"
       Tags:
+        - Key: Name
+          Value: !If
+            - HasCiSuffix
+            - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}-${CiSuffix}"
+            - !Sub "${ProjectName}-${AmplifyAppName}-${Environment}-${AWS::Region}"
         - Key: ManagedBy
-          Value: RootStack
-        - Key: NestedStackPurpose
-          Value: S3BucketCreation
+          Value: CloudFormation
+
+  MainBranch:
+    Type: AWS::Amplify::Branch
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "Branch that zip deployments are published to; the Amplify console serves its latest successful deployment"
+        must:
+          - "Deployments are created with the CLI or scripts/deploy-amplify-zip.sh, not by CloudFormation"
+    Properties:
+      AppId: !GetAtt AmplifyApp.AppId
+      BranchName: !Ref BranchName
+      Description: !Sub "${BranchName} branch"
+      Stage: PRODUCTION
+      Tags:
+        - Key: Branch
+          Value: !Ref BranchName
+
+  AmplifyDomain:
+    Type: AWS::Amplify::Domain
+    Condition: HasDomain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "Associates a custom domain with the Amplify app and maps the branch to the (optional) subdomain prefix"
+        must:
+          - "DomainName must be a domain registered in, or delegated to, this account"
+          - "MainBranch must exist first (DependsOn)"
+    DependsOn: MainBranch
+    Properties:
+      AppId: !GetAtt AmplifyApp.AppId
+      DomainName: !Ref DomainName
+      EnableAutoSubDomain: true
+      SubDomainSettings:
+        - BranchName: !Ref BranchName
+          Prefix: !If [HasSubDomain, !Ref SubDomainPrefix, ""]
 
 Outputs:
-  NestedStackId:
-    Description: "ID of the nested stack"
-    Value: !Ref S3BucketNestedStack
+  AppId:
+    Description: Amplify App ID (used by the zip deploy script)
+    Value: !GetAtt AmplifyApp.AppId
 
-  S3BucketName:
-    Description: "Name of the S3 bucket created by the nested stack"
-    Value: !GetAtt S3BucketNestedStack.Outputs.S3BucketName
+  AppArn:
+    Description: Amplify App ARN
+    Value: !GetAtt AmplifyApp.Arn
 
-  S3BucketArn:
-    Description: "ARN of the S3 bucket created by the nested stack"
-    Value: !GetAtt S3BucketNestedStack.Outputs.S3BucketArn
+  DefaultDomain:
+    Description: Default Amplify domain for the app
+    Value: !GetAtt AmplifyApp.DefaultDomain
+
+  BranchUrl:
+    Description: URL of the deployment branch
+    Value: !Sub "https://${BranchName}.${AmplifyApp.DefaultDomain}"
+
+  CustomDomainUrl:
+    Condition: HasDomain
+    Description: Custom domain URL (if configured)
+    Value: !If
+      - HasSubDomain
+      - !Sub "https://${SubDomainPrefix}.${DomainName}"
+      - !Sub "https://${DomainName}"
